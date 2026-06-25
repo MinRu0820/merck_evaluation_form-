@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>職能評估系統</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Chart.js CDN 用於繪製雷達圖 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @media print {
+            body {
+                background: #fff !important;
+                color: #111827 !important;
+            }
+
+            header,
+            .no-print,
+            #competency-container,
+            #submission-panel,
+            #btn-fill,
+            #btn-score {
+                display: none !important;
+            }
+
+            main {
+                max-width: none !important;
+                padding: 0 !important;
+            }
+
+            #assessment-layout {
+                display: block !important;
+            }
+
+            #radar-dashboard {
+                display: block !important;
+                position: static !important;
+            }
+
+            #radar-dashboard > div {
+                box-shadow: none !important;
+                border: 1px solid #d1d5db !important;
+                border-radius: 0 !important;
+            }
+
+            .print-report-title {
+                display: block !important;
+                margin-bottom: 16px;
+                border-bottom: 2px solid #111827;
+                padding-bottom: 10px;
+                text-align: left;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans min-h-screen">
+
+    <!-- 導覽列 -->
+    <header class="bg-blue-900 text-white shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-xl font-bold tracking-wide">職能評估系統</h1>
+                <p class="text-xs text-blue-200 mt-1">Gated Competency Assessment & Radar Dashboard</p>
+            </div>
+            <div class="flex bg-blue-800 p-1 rounded-lg">
+                <button id="btn-fill" onclick="switchMode('fill')" class="px-4 py-2 rounded-md font-medium text-sm transition-all bg-white text-blue-900 shadow">
+                    ✍️ 員工填答模式
+                </button>
+                <button id="btn-score" onclick="switchMode('score')" class="px-4 py-2 rounded-md font-medium text-sm transition-all text-blue-100 hover:text-white">
+                    🎯 主管評分 & 雷達圖
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-8">
+        
+        <!-- 說明區塊 -->
+        <div class="bg-blue-50 border-l-4 border-blue-600 p-4 rounded-r-lg mb-8 shadow-xs">
+            <h3 class="font-bold text-blue-900 mb-1">⚖️ 階梯式關卡計分規則 (Gatekeeper)</h3>
+            <p class="text-sm text-blue-800 leading-relaxed">
+                本工具嚴格執行階梯晉級機制：Baseline 對應 <strong>0-60 分</strong>；必須通過 <strong>Baseline 的 4 道題目</strong>，才會開始計算 Proficient 的 <strong>60-80 分</strong>；必須 <strong>Proficient 全過</strong>，才會計算 Mature 的 <strong>80-100 分</strong>。若前置層級未完全通過，後續層級即使勾選通過亦不予計分。單一面向滿分為 100 分。
+            </p>
+        </div>
+
+        <!-- 員工資訊欄位 -->
+        <div class="bg-white p-6 rounded-xl shadow-xs border border-gray-100 mb-8 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">姓名</label>
+                <input type="text" id="emp-name" value="張三" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">所屬部門 / TA</label>
+                <input type="text" id="emp-dept" value="Specialty Care" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">評估日期</label>
+                <input type="date" id="assessment-date" value="2026-06-25" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium">
+            </div>
+        </div>
+
+        <div id="assessment-layout" class="grid grid-cols-1 gap-8 items-start">
+            <!-- 左側：72題核心評估區 -->
+            <div class="space-y-8" id="competency-container">
+                <!-- 題目將由 JavaScript 動態渲染插入 -->
+            </div>
+
+            <!-- 右側：雷達圖即時儀表板 (僅在評分模式顯示或置頂) -->
+            <div id="radar-dashboard" class="hidden sticky top-24 space-y-6">
+                <div class="bg-white p-6 rounded-xl shadow-md border border-gray-100 text-center">
+                    <div class="print-report-title hidden">
+                        <h1 class="text-2xl font-bold">職能評估系統報告</h1>
+                        <p class="text-sm text-gray-600 mt-1">
+                            <span id="print-name">張三</span>｜<span id="print-dept">Specialty Care</span>｜<span id="print-date">2026-06-25</span>
+                        </p>
+                    </div>
+                    <h2 class="text-lg font-bold text-gray-900 mb-4 flex items-center justify-center gap-2">
+                        📊 <span id="dashboard-title">張三</span> 的職能雷達圖
+                    </h2>
+
+                    <div class="grid grid-cols-1 xl:grid-cols-[minmax(150px,0.85fr)_minmax(220px,1fr)] gap-4 items-start">
+                        <!-- 即時分數列表 -->
+                        <div class="text-left space-y-2.5" id="score-summary-list">
+                            <!-- 由 JS 渲染分數 -->
+                        </div>
+
+                        <div>
+                            <div class="relative w-full aspect-square max-w-[320px] mx-auto">
+                                <canvas id="radarChart"></canvas>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-2 text-[11px] text-gray-600 mt-3" aria-label="雷達圖層級底色說明">
+                                <div class="flex items-center justify-center gap-1.5 rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1">
+                                    <span class="h-2.5 w-2.5 rounded-full bg-emerald-300"></span>
+                                    Baseline 0-60
+                                </div>
+                                <div class="flex items-center justify-center gap-1.5 rounded-md border border-amber-100 bg-amber-50 px-2 py-1">
+                                    <span class="h-2.5 w-2.5 rounded-full bg-amber-300"></span>
+                                    Proficient 60-80
+                                </div>
+                                <div class="flex items-center justify-center gap-1.5 rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1">
+                                    <span class="h-2.5 w-2.5 rounded-full bg-indigo-300"></span>
+                                    Mature 80-100
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="window.print()" class="no-print w-full mt-6 bg-blue-900 hover:bg-blue-800 text-white font-medium py-3 px-4 rounded-lg shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer text-sm">
+                        🖨️ 列印 / 匯出 PDF 報告
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="submission-panel" class="no-print bg-white p-5 rounded-xl shadow-xs border border-gray-100 mt-8">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-base font-bold text-gray-900">填答提交與匯出</h2>
+                    <p id="submission-status" class="text-sm text-gray-500 mt-1">尚未提交任何填答紀錄</p>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button onclick="submitAssessment()" class="bg-rose-600 hover:bg-rose-700 text-white font-medium py-2.5 px-4 rounded-lg shadow-sm transition-all text-sm">
+                        提交本次填答
+                    </button>
+                    <button onclick="resetCurrentForm()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2.5 px-4 rounded-lg transition-all text-sm">
+                        清空下一位
+                    </button>
+                    <button onclick="exportSubmissionsToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2.5 px-4 rounded-lg shadow-sm transition-all text-sm">
+                        匯出 Excel Sheet
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // 1. 完整六大面向資料庫結構 (結合您提供的核心題目與標準化題目)
+        const competencies = [
+            {
+                id: "3dst",
+                name: "1. 3D S&T",
+                color: "indigo",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "了解關鍵利害關係者與重點優先醫院 (80/20法則)" },
+                        { id: "B-2", text: "利用資訊與洞察，分群醫療專業人員 (HCP)，並描繪重點優先客戶特性" },
+                        { id: "B-3", text: "理解自己事業部門 (TA) 劃分客群的標準及準則" },
+                        { id: "B-4", text: "了解並著手運用已制定的醫護人員分群策略於區域市場" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "具備醫療專業人員（HCP）角色輪廓的理解，明確界定主要利害關係人及優先醫院 (HCO)" },
+                        { id: "P-2", text: "對所有醫療專業人員進行分群，並根據行銷指導方針，在客戶關係管理系統（CRM）上標註相關標籤" },
+                        { id: "P-3", text: "能夠解釋分群目標設定的方法，並制定針對不同HCP分群的策略性行動計劃" },
+                        { id: "P-4", text: "運用醫療專業人員(HCP) 需求趨勢及處方偏好，支持策略與戰術層面的業務活動規劃" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "理解醫療專業人員（HCP）角色優先順序、決策驅動因素，以及數位內容與通路偏好" },
+                        { id: "M-2", text: "能有效運用多種資源與數據庫，支持處方行為分群與需求分析" },
+                        { id: "M-3", text: "具備全方位理解 HCP 整體旅程及關鍵時刻的重要性" },
+                        { id: "M-4", text: "用上述洞察打造目標醫療專業人員體驗，推動其旅程持續向前發展" }
+                    ]
+                }
+            },
+            {
+                id: "data_digital",
+                name: "2. Data & Digital",
+                color: "teal",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "了解部門目前常態使用的數位通路與基本數據指標（如點閱率、開啟率）。" },
+                        { id: "B-2", text: "能正確在內部系統查詢、撈取自身業務範圍內的基本客戶數據。" },
+                        { id: "B-3", text: "理解公司數據隱私規範與合規要求，確保客戶資料處理正確無誤。" },
+                        { id: "B-4", text: "能運用基礎工具（如 Excel、PowerBI 既有報表）檢視日常執行進度。" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "能自主分析多通路的數據表現，解讀跨波段活動的成效與客戶反應。" },
+                        { id: "P-2", text: "根據數據反饋（如 HCP 數位偏好趨勢），調整個人的溝通頻率或內容格式。" },
+                        { id: "P-3", text: "熟練操作 CRM 系統中的進階數據分析工具，並將洞察轉化為具體的數位執行計畫。" },
+                        { id: "P-4", text: "能識別數據中的異常或潛在機會（如突然活躍的客戶），並主動採取對應戰術。" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "能建構整體的數位與數據驅動策略，整合線上與線下（O2O）的全面管道。" },
+                        { id: "M-2", text: "利用預測性數據分析，主動發掘尚未被滿足的醫療市場需求與客戶潛在價值。" },
+                        { id: "M-3", text: "評估外部新科技或新型態數位平台的應用可行性，為組織引入創新的互動模式。" },
+                        { id: "M-4", text: "建立以數據為導向的決策文化，並能跨部門推動大規模的數據優化專案。" }
+                    ]
+                }
+            },
+            {
+                id: "prioritisation",
+                name: "3. Prioritisation",
+                color: "amber",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "清楚了解所屬區域或項目的年度整體業績目標與重點核心任務。" },
+                        { id: "B-2", text: "能區分工作中的「緊急」與「重要」事項，不因突發雜務影響核心工作。" },
+                        { id: "B-3", text: "遵循既定的資源配置準則，分配日常的拜訪時間或預算成本。" },
+                        { id: "B-4", text: "當工作量超出負荷時，能主動回報並尋求優先順序調整的指導。" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "運用矩陣工具（如 ROI、投入產出比）獨立評估各項任務的價值與優先級。" },
+                        { id: "P-2", text: "在資源有限（預算、人力限制）的情況下，能果斷進行資源調配以確保高效益。" },
+                        { id: "P-3", text: "制定短中期的時間與資源分配計畫，確保高潛力客戶（High Potential）獲得足夠關注。" },
+                        { id: "P-4", text: "能依據市場環境的動態變化（如政策改變、競品動態），迅速且合邏輯地調整執行重點。" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "具備宏觀視野，能將組織長期戰略目標轉化為高階的資源配置策略。" },
+                        { id: "M-2", text: "主導大型專案的範疇界定，明確定義核心與非核心範疇，最大化組織綜效。" },
+                        { id: "M-3", text: "建立並優化跨團隊的資源優先順序審查機制，解決組織內部資源衝突問題。" },
+                        { id: "M-4", text: "展現高度決斷力，在充滿高度不確定性的市場環境中，精準預判並進行戰略資源押注。" }
+                    ]
+                }
+            },
+            {
+                id: "customer_journey",
+                name: "4. Customer Journey",
+                color: "rose",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "了解客戶（HCP/HCO）從認識、接受到處方／建立忠誠度的基本流程。" },
+                        { id: "B-2", text: "能列舉出客戶在不同階段中，最常遭遇的基礎痛點或疑問。" },
+                        { id: "B-3", text: "清楚了解現行通路（實體、數位、研討會）在客戶旅程中所扮演的角色。" },
+                        { id: "B-4", text: "能在指導下，根據客戶所處的階段提供對應的產品資料或標準服務。" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "能繪製出特定客戶群組的關鍵旅程地圖，並精準指出影響決策的「關鍵時刻 (Moments of Truth)」。" },
+                        { id: "P-2", text: "整合多個觸點（Touchpoints）的溝通訊息，確保客戶在旅程中獲得一致且連貫的體驗。" },
+                        { id: "P-3", text: "透過客戶行為數據與反饋，找出客戶旅程中的斷點（如流失率高之處）並提出改善方案。" },
+                        { id: "P-4", text: "能針對不同階段的客戶，設計個人化、客製化的內容引導與互動腳本。" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "具備全局觀，能重新定義或創新客戶旅程，顛覆既有的客戶互動模式。" },
+                        { id: "M-2", text: "串聯多方利益關係人（如醫師、藥師、病患端），設計全方位且無縫的端到端體驗。" },
+                        { id: "M-3", text: "將客戶體驗轉化為衡量商業成功的關鍵指標，並建立持續性的客戶滿意與優化機制。" },
+                        { id: "M-4", text: "預判未來醫療生態系轉變（如遠距醫療），提早布局未來的客戶旅程路徑。" }
+                    ]
+                }
+            },
+            {
+                id: "xf_collaboration",
+                name: "5. XF collaboration",
+                color: "emerald",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "清楚知道公司內部其他部門（如行銷、醫學、合規、業務）的核心職掌與窗口。" },
+                        { id: "B-2", text: "溝通時能做到基本的資訊透明、按時交付跨部門合作所需的文件與資料。" },
+                        { id: "B-3", text: "理解跨部門協作的標準作業流程（SOP），並依循規範進行日常溝通。" },
+                        { id: "B-4", text: "遇到跨團隊意見不一致時，能不帶情緒地將問題反映給主管協助處理。" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "能夠主動換位思考，理解其他部門的目標、痛點與KPI，尋求雙贏的合作方案。" },
+                        { id: "P-2", text: "主動發起小型跨部門溝通會議，對齊彼此的工作目標、時程與資源支持。" },
+                        { id: "P-3", text: "在跨團隊專案中擔任核心協調者角色，有效排除溝通障礙與認知落差。" },
+                        { id: "P-4", text: "能夠在沒有直接管理權（Influence without authority）的情況下，影響協作夥伴共同達成目標。" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "能推動建立跨部門的長期策略聯盟，打破組織穀倉效應（Silo Effect）。" },
+                        { id: "M-2", text: "具備高超的衝突解決能力，能調解跨部門間的重大利益衝突，引導團隊走向共同利益。" },
+                        { id: "M-3", text: "設計或重塑跨團隊的協作機制與溝通平台，大幅提升組織整體的運營與決策效率。" },
+                        { id: "M-4", text: "在組織內塑造高度信任、開放且以目標為導向的卓越跨部門協作文化。" }
+                    ]
+                }
+            },
+            {
+                id: "value",
+                name: "6. Value",
+                color: "purple",
+                questions: {
+                    Baseline: [
+                        { id: "B-1", text: "了解所屬產品或服務的核心臨床價值、核心訴求與競爭優勢。" },
+                        { id: "B-2", text: "能夠清晰、正確且合規地向客戶傳遞公司規定的標準價值論述（Value Proposition）。" },
+                        { id: "B-3", text: "理解自身的日常工作是如何與團隊、公司的整體商業價值相連結。" },
+                        { id: "B-4", text: "關注客戶的基本滿意度回饋，確保基本服務承諾得以兌現。" }
+                    ],
+                    Proficient: [
+                        { id: "P-1", text: "能針對特定客戶（HCP/HCO）的獨特需求，量身打造最合適的價值體現論述。" },
+                        { id: "P-2", text: "在傳遞價值的過程中，不僅著重在產品本身，更能連結對醫療環境、病患福祉的綜合價值。" },
+                        { id: "P-3", text: "能利用具體數據、臨床實證或個案研究，來量化並向客戶證明所能帶來的實質效益。" },
+                        { id: "P-4", text: "主動發掘既有服務中，可以進一步為客戶創造「高附加價值」的延伸機會。" }
+                    ],
+                    Mature: [
+                        { id: "M-1", text: "引領制定整體的價值創造戰略，將「以客戶為中心」的價值融入組織核心。" },
+                        { id: "M-2", text: "推動與醫療生態系主要利害關係人（如KOL）的共創價值（Value Co-creation）計畫。" },
+                        { id: "M-3", text: "建立衡量組織「綜合價值交付」的評估體系，確保長期商業利益與社會價值的平衡。" },
+                        { id: "M-4", text: "能在市場價值定位發生劇烈變革時（如健保政策大改），快速重塑品牌與服務的全新價值典範。" }
+                    ]
+                }
+            }
+        ];
+
+        // 儲存狀態資料結構
+        let currentMode = 'fill'; // 'fill' or 'score'
+        let scores = {}; // 格式: { competencyId: { Baseline: [1,0,1,1], ... } }
+        let submissions = JSON.parse(localStorage.getItem('competencySubmissions') || '[]');
+
+        // 初始化資料結構
+        competencies.forEach(c => {
+            scores[c.id] = { Baseline: [0,0,0,0], Proficient: [0,0,0,0], Mature: [0,0,0,0] };
+        });
+
+        // 2. 渲染 UI
+        function renderForm() {
+            const container = document.getElementById('competency-container');
+            container.innerHTML = '';
+
+            competencies.forEach(comp => {
+                let sectionHTML = `
+                    <div class="bg-white rounded-xl shadow-xs border border-gray-100 overflow-hidden">
+                        <div class="bg-slate-100 px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+                            <h2 class="text-lg font-bold text-gray-800">${comp.name}</h2>
+                            <span class="text-xs bg-white text-gray-600 px-2.5 py-1 rounded-full border border-gray-200 font-semibold" id="badge-${comp.id}">
+                                得分: 0 / 100
+                            </span>
+                        </div>
+                        <div class="p-6 space-y-6">
+                `;
+
+                ['Baseline', 'Proficient', 'Mature'].forEach(level => {
+                    const lockMessage = level === 'Proficient'
+                        ? '請先完成 Baseline 4 題填答，才可進入 Proficient 題目。'
+                        : level === 'Mature'
+                            ? '請先完成 Proficient 4 題填答，才可進入 Mature 題目。'
+                            : '';
+                    sectionHTML += `
+                        <div class="level-block" data-comp-id="${comp.id}" data-level="${level}">
+                            <h3 class="text-xs font-bold tracking-wider text-gray-400 uppercase mb-3 flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> ${level} 層級題目
+                            </h3>
+                            <div class="lock-notice hidden mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                                ${lockMessage}
+                            </div>
+                            <div class="space-y-4">
+                    `;
+
+                    comp.questions[level].forEach((q, idx) => {
+                        sectionHTML += `
+                            <div class="p-4 bg-gray-50 rounded-lg border border-gray-100 transition-all hover:bg-gray-100/50">
+                                <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                                    <div class="flex-1">
+                                        <span class="inline-block bg-white text-gray-700 font-mono text-xs px-2 py-0.5 rounded border border-gray-200 shadow-3xs mr-2">${q.id}</span>
+                                        <p class="inline text-sm font-medium text-gray-700">${q.text}</p>
+                                    </div>
+                                    <!-- 主管評分勾選框 (只在評分模式作用) -->
+                                    <div class="score-gate-ui ${currentMode === 'score' ? '' : 'hidden'} flex items-center gap-2 shrink-0">
+                                        <label class="approval-label text-xs text-gray-500 font-medium cursor-pointer" for="chk-${comp.id}-${level}-${idx}">核可通過</label>
+                                        <input type="checkbox" id="chk-${comp.id}-${level}-${idx}" 
+                                            onchange="updateScore('${comp.id}', '${level}', ${idx}, this.checked)"
+                                            data-comp-id="${comp.id}" data-level="${level}" data-question-index="${idx}"
+                                            class="w-5 h-5 rounded-md text-blue-600 border-gray-300 focus:ring-blue-500 cursor-pointer transition-all">
+                                    </div>
+                                </div>
+                                <!-- 員工填答輸入框 -->
+                                <div class="fill-ui ${currentMode === 'fill' ? '' : 'hidden'} mt-3">
+                                    <textarea data-comp-id="${comp.id}" data-level="${level}" data-question-index="${idx}" oninput="refreshFillLocks()" placeholder="請在此處寫入您的具體執行答案、專案實績或佐證數據..." rows="2" class="w-full bg-white border border-gray-200 rounded-lg p-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-gray-400"></textarea>
+                                </div>
+                            </div>
+                        `;
+                    });
+
+                    sectionHTML += `</div></div>`;
+                });
+
+                sectionHTML += `</div></div>`;
+                container.insertAdjacentHTML('beforeend', sectionHTML);
+            });
+            refreshFillLocks();
+        }
+
+        function isQuestionAnswered(compId, level, idx) {
+            const textarea = document.querySelector(`textarea[data-comp-id="${compId}"][data-level="${level}"][data-question-index="${idx}"]`);
+            return !!textarea && textarea.value.trim().length > 0;
+        }
+
+        function isLevelFilled(compId, level) {
+            const textareas = Array.from(document.querySelectorAll(`textarea[data-comp-id="${compId}"][data-level="${level}"]`));
+            return textareas.length > 0 && textareas.every(textarea => textarea.value.trim().length > 0);
+        }
+
+        function setLevelLocked(compId, level, isLocked) {
+            const block = document.querySelector(`.level-block[data-comp-id="${compId}"][data-level="${level}"]`);
+            if (!block) return;
+
+            const notice = block.querySelector('.lock-notice');
+            if (notice) notice.classList.add('hidden');
+
+            block.classList.toggle('hidden', isLocked && currentMode === 'fill');
+            block.querySelectorAll('textarea').forEach(textarea => {
+                textarea.disabled = isLocked && currentMode === 'fill';
+            });
+        }
+
+        function refreshApprovalAvailability() {
+            let changed = false;
+
+            document.querySelectorAll('input[type="checkbox"][data-comp-id]').forEach(checkbox => {
+                const compId = checkbox.dataset.compId;
+                const level = checkbox.dataset.level;
+                const idx = Number(checkbox.dataset.questionIndex);
+                const answered = isQuestionAnswered(compId, level, idx);
+                const wrapper = checkbox.closest('.score-gate-ui');
+                const label = wrapper?.querySelector('.approval-label');
+
+                checkbox.disabled = !answered;
+                checkbox.classList.toggle('cursor-not-allowed', !answered);
+                checkbox.classList.toggle('opacity-40', !answered);
+                if (wrapper) wrapper.classList.toggle('opacity-60', !answered);
+                if (label) {
+                    label.innerText = answered ? '核可通過' : '未填答不可核可';
+                    label.classList.toggle('cursor-not-allowed', !answered);
+                }
+
+                if (!answered && checkbox.checked) {
+                    checkbox.checked = false;
+                    scores[compId][level][idx] = 0;
+                    changed = true;
+                }
+            });
+
+            if (changed) refreshDashboard();
+        }
+
+        function refreshFillLocks() {
+            competencies.forEach(comp => {
+                const baselineDone = isLevelFilled(comp.id, 'Baseline');
+                const proficientDone = isLevelFilled(comp.id, 'Proficient');
+
+                setLevelLocked(comp.id, 'Baseline', false);
+                setLevelLocked(comp.id, 'Proficient', !baselineDone);
+                setLevelLocked(comp.id, 'Mature', !baselineDone || !proficientDone);
+            });
+            refreshApprovalAvailability();
+        }
+
+        function getEmployeeInfo() {
+            return {
+                name: document.getElementById('emp-name').value.trim() || '未填姓名',
+                department: document.getElementById('emp-dept').value.trim(),
+                date: document.getElementById('assessment-date').value
+            };
+        }
+
+        function getCurrentFinalScores() {
+            return competencies.map(c => calculateGatedScore(scores[c.id]));
+        }
+
+        function collectAnswerRows() {
+            const rows = [];
+            competencies.forEach(comp => {
+                ['Baseline', 'Proficient', 'Mature'].forEach(level => {
+                    comp.questions[level].forEach((q, idx) => {
+                        const textarea = document.querySelector(`textarea[data-comp-id="${comp.id}"][data-level="${level}"][data-question-index="${idx}"]`);
+                        const checkbox = document.getElementById(`chk-${comp.id}-${level}-${idx}`);
+                        rows.push({
+                            competency: comp.name,
+                            level,
+                            questionId: q.id,
+                            question: q.text,
+                            answer: textarea?.value.trim() || '',
+                            approved: checkbox?.checked ? 'Y' : 'N'
+                        });
+                    });
+                });
+            });
+            return rows;
+        }
+
+        function buildCurrentSubmission() {
+            const employee = getEmployeeInfo();
+            const finalScores = getCurrentFinalScores();
+            const totalScore = finalScores.reduce((sum, score) => sum + score, 0);
+            const averageScore = totalScore / competencies.length;
+            const scoreMap = {};
+
+            competencies.forEach((comp, idx) => {
+                scoreMap[comp.name] = Math.round(finalScores[idx]);
+            });
+
+            return {
+                id: Date.now(),
+                submittedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+                employee,
+                scores: scoreMap,
+                totalScore: Math.round(totalScore),
+                averageScore: Math.round(averageScore),
+                answers: collectAnswerRows()
+            };
+        }
+
+        function renderSubmissionStatus() {
+            const status = document.getElementById('submission-status');
+            if (!status) return;
+
+            if (submissions.length === 0) {
+                status.innerText = '尚未提交任何填答紀錄';
+                return;
+            }
+
+            const latest = submissions[submissions.length - 1];
+            status.innerText = `已提交 ${submissions.length} 筆紀錄；最新：${latest.employee.name}，總分 ${latest.totalScore}，平均 ${latest.averageScore}`;
+        }
+
+        function submitAssessment() {
+            const submission = buildCurrentSubmission();
+            const hasAnyAnswer = submission.answers.some(row => row.answer.length > 0);
+
+            if (!hasAnyAnswer) {
+                alert('請先填寫至少一題後再提交。');
+                return;
+            }
+
+            submissions.push(submission);
+            localStorage.setItem('competencySubmissions', JSON.stringify(submissions));
+            renderSubmissionStatus();
+            switchMode('score');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            alert(`已提交 ${submission.employee.name} 的填答紀錄。`);
+        }
+
+        function resetCurrentForm() {
+            document.querySelectorAll('textarea[data-comp-id]').forEach(textarea => {
+                textarea.value = '';
+            });
+            document.querySelectorAll('input[type="checkbox"][data-comp-id]').forEach(checkbox => {
+                checkbox.checked = false;
+            });
+            competencies.forEach(c => {
+                scores[c.id] = { Baseline: [0,0,0,0], Proficient: [0,0,0,0], Mature: [0,0,0,0] };
+            });
+            refreshFillLocks();
+            refreshDashboard();
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;');
+        }
+
+        function exportSubmissionsToExcel() {
+            if (submissions.length === 0) {
+                alert('目前沒有可匯出的提交紀錄。');
+                return;
+            }
+
+            const summaryHeaders = ['提交時間', '姓名', '部門/TA', '評估日期', ...competencies.map(c => c.name), '總分', '平均分數'];
+            const detailHeaders = ['提交時間', '姓名', '部門/TA', '評估日期', '職能面向', '層級', '題號', '題目', '員工填答', '主管核可'];
+            const summaryRows = submissions.map(record => [
+                record.submittedAt,
+                record.employee.name,
+                record.employee.department,
+                record.employee.date,
+                ...competencies.map(c => record.scores[c.name] ?? 0),
+                record.totalScore,
+                record.averageScore
+            ]);
+            const detailRows = submissions.flatMap(record => record.answers.map(answer => [
+                record.submittedAt,
+                record.employee.name,
+                record.employee.department,
+                record.employee.date,
+                answer.competency,
+                answer.level,
+                answer.questionId,
+                answer.question,
+                answer.answer,
+                answer.approved
+            ]));
+
+            function sheetXml(title, headers, rows) {
+                return `
+                    <Worksheet ss:Name="${escapeHtml(title)}">
+                        <Table>
+                            <Row>${headers.map(header => `<Cell><Data ss:Type="String">${escapeHtml(header)}</Data></Cell>`).join('')}</Row>
+                            ${rows.map(row => `<Row>${row.map(cell => `<Cell><Data ss:Type="String">${escapeHtml(cell)}</Data></Cell>`).join('')}</Row>`).join('')}
+                        </Table>
+                    </Worksheet>
+                `;
+            }
+
+            const workbookHtml = `
+                <?xml version="1.0" encoding="UTF-8"?>
+                <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+                    xmlns:o="urn:schemas-microsoft-com:office:office"
+                    xmlns:x="urn:schemas-microsoft-com:office:excel"
+                    xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+                    ${sheetXml('填答總表', summaryHeaders, summaryRows)}
+                    ${sheetXml('逐題填答紀錄', detailHeaders, detailRows)}
+                </Workbook>
+            `;
+
+            const blob = new Blob(['\ufeff', workbookHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `職能評估填答紀錄_${new Date().toISOString().slice(0, 10)}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        // 3. 核心階梯式計分算法
+        function calculateGatedScore(compState) {
+            const bSum = compState.Baseline.reduce((a, b) => a + b, 0);
+            const pSum = compState.Proficient.reduce((a, b) => a + b, 0);
+            const mSum = compState.Mature.reduce((a, b) => a + b, 0);
+
+            // 關卡 1：連 Baseline 都沒全過 (4題未滿)，每題 15 分，最高 60 分
+            if (bSum < 4) {
+                return (bSum / 4) * 60;
+            }
+            // 關卡 2：Baseline 全過，但 Proficient 未全過，每題 5 分，最高 80 分
+            if (pSum < 4) {
+                return 60 + ((pSum / 4) * 20);
+            }
+            // 關卡 3：Baseline 與 Proficient 皆完全通過，累加 Mature 分數，最高 100 分
+            return 80 + ((mSum / 4) * 20);
+        }
+
+        // 4. 更新狀態與即時聯動
+        function updateScore(compId, level, idx, isChecked) {
+            if (!isQuestionAnswered(compId, level, idx)) {
+                const checkbox = document.getElementById(`chk-${compId}-${level}-${idx}`);
+                if (checkbox) checkbox.checked = false;
+                scores[compId][level][idx] = 0;
+                refreshDashboard();
+                return;
+            }
+
+            scores[compId][level][idx] = isChecked ? 1 : 0;
+            
+            // 重新計算所有分數並重新整理圖表
+            refreshDashboard();
+        }
+
+        function refreshDashboard() {
+            const finalScores = [];
+            const employee = getEmployeeInfo();
+
+            document.getElementById('print-name').innerText = employee.name;
+            document.getElementById('print-dept').innerText = employee.department || '未填部門';
+            document.getElementById('print-date').innerText = employee.date || '未填日期';
+            
+            competencies.forEach(c => {
+                const calculatedScore = calculateGatedScore(scores[c.id]);
+                finalScores.push(calculatedScore);
+                
+                // 更新畫面的 Badge
+                const badge = document.getElementById(`badge-${c.id}`);
+                if (badge) badge.innerText = `得分: ${Math.round(calculatedScore)} / 100`;
+            });
+
+            // 更新雷達圖
+            radarChart.data.datasets[0].data = finalScores;
+            radarChart.update();
+
+            // 更新右側文字摘要
+            const listContainer = document.getElementById('score-summary-list');
+            listContainer.innerHTML = '';
+            const totalScore = finalScores.reduce((sum, score) => sum + score, 0);
+            const averageScore = totalScore / competencies.length;
+            competencies.forEach((c, idx) => {
+                listContainer.insertAdjacentHTML('beforeend', `
+                    <div class="flex justify-between items-center text-sm border-b border-gray-50 pb-1.5">
+                        <span class="font-medium text-gray-600">${c.name}</span>
+                        <span class="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">${Math.round(finalScores[idx])}</span>
+                    </div>
+                `);
+            });
+            listContainer.insertAdjacentHTML('beforeend', `
+                <div class="mt-3 flex justify-between items-center rounded-lg bg-blue-900 px-3 py-2 text-sm text-white">
+                    <span class="font-bold">總分 / 平均分數</span>
+                    <span class="font-mono font-bold">${Math.round(totalScore)} / ${Math.round(averageScore)}</span>
+                </div>
+            `);
+        }
+
+        // 5. 填答模式與評分模式切換
+        function switchMode(mode) {
+            currentMode = mode;
+            
+            const btnFill = document.getElementById('btn-fill');
+            const btnScore = document.getElementById('btn-score');
+
+            if(mode === 'fill') {
+                btnFill.className = "px-4 py-2 rounded-md font-medium text-sm transition-all bg-white text-blue-900 shadow";
+                btnScore.className = "px-4 py-2 rounded-md font-medium text-sm transition-all text-blue-100 hover:text-white";
+                document.querySelectorAll('.fill-ui').forEach(el => el.classList.remove('hidden'));
+                document.querySelectorAll('.score-gate-ui').forEach(el => el.classList.add('hidden'));
+                document.getElementById('assessment-layout').className = "grid grid-cols-1 gap-8 items-start";
+                document.getElementById('competency-container').className = "space-y-8";
+                document.getElementById('radar-dashboard').classList.add('hidden');
+            } else {
+                btnScore.className = "px-4 py-2 rounded-md font-medium text-sm transition-all bg-white text-blue-900 shadow";
+                btnFill.className = "px-4 py-2 rounded-md font-medium text-sm transition-all text-blue-100 hover:text-white";
+                document.querySelectorAll('.fill-ui').forEach(el => el.classList.add('hidden'));
+                document.querySelectorAll('.score-gate-ui').forEach(el => el.classList.remove('hidden'));
+                document.getElementById('assessment-layout').className = "grid grid-cols-1 lg:grid-cols-3 gap-8 items-start";
+                document.getElementById('competency-container').className = "lg:col-span-2 space-y-8";
+                document.getElementById('radar-dashboard').classList.remove('hidden');
+            }
+            refreshFillLocks();
+        }
+
+        // 連動員工姓名輸入
+        document.getElementById('emp-name').addEventListener('input', function(e){
+            document.getElementById('dashboard-title').innerText = e.target.value || '員工';
+            refreshDashboard();
+        });
+        document.getElementById('emp-dept').addEventListener('input', refreshDashboard);
+        document.getElementById('assessment-date').addEventListener('input', refreshDashboard);
+
+        // 6. 初始化 Chart.js 雷達圖
+        const ctx = document.getElementById('radarChart').getContext('2d');
+        const radarLevelBands = {
+            id: 'radarLevelBands',
+            beforeDraw(chart) {
+                const scale = chart.scales.r;
+                if (!scale) return;
+
+                const ctx = chart.ctx;
+                const pointCount = chart.data.labels.length;
+                const bands = [
+                    { from: 80, to: 100, color: 'rgba(99, 102, 241, 0.10)' },
+                    { from: 60, to: 80, color: 'rgba(245, 158, 11, 0.12)' },
+                    { from: 0, to: 60, color: 'rgba(16, 185, 129, 0.14)' }
+                ];
+
+                function drawPolygon(value, reverse = false) {
+                    const indexes = Array.from({ length: pointCount }, (_, index) => index);
+                    if (reverse) indexes.reverse();
+
+                    indexes.forEach((index, order) => {
+                        const point = scale.getPointPositionForValue(index, value);
+                        if (order === 0) ctx.moveTo(point.x, point.y);
+                        else ctx.lineTo(point.x, point.y);
+                    });
+                    ctx.closePath();
+                }
+
+                ctx.save();
+                bands.forEach(band => {
+                    ctx.beginPath();
+                    drawPolygon(band.to);
+                    drawPolygon(band.from, true);
+                    ctx.fillStyle = band.color;
+                    ctx.fill('evenodd');
+                });
+                ctx.restore();
+            }
+        };
+
+        const radarChart = new Chart(ctx, {
+            type: 'radar',
+            data: {
+                labels: competencies.map(c => c.name.split('. ')[1]), // 只擷取英文字元
+                datasets: [{
+                    label: '職能得分 (100分制)',
+                    data: [0, 0, 0, 0, 0, 0],
+                    backgroundColor: 'rgba(244, 63, 94, 0.18)', // 紅桃色透明填滿
+                    borderColor: 'rgba(225, 29, 72, 1)',
+                    borderWidth: 2,
+                    pointBackgroundColor: 'rgba(225, 29, 72, 1)',
+                    pointRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    r: {
+                        angleLines: { display: true, color: '#e5e7eb' },
+                        grid: { color: '#e5e7eb' },
+                        min: 0,
+                        max: 100,
+                        ticks: { stepSize: 20, showLabelBackdrop: false, font: { size: 10 } },
+                        pointLabels: { font: { size: 12, weight: 'bold' }, color: '#374151' }
+                    }
+                },
+                plugins: {
+                    legend: { display: false } // 隱藏頂部圖例以保持精簡
+                }
+            },
+            plugins: [radarLevelBands]
+        });
+
+        // 啟動首頁渲染
+        renderForm();
+        renderSubmissionStatus();
+        refreshDashboard();
+    </script>
+</body>
+</html>
